@@ -1,0 +1,20 @@
+{
+  "id": "discord-log",
+  "name": "Journal Discord",
+  "version": "1.0.0",
+  "description": "Publie les pannes, plantages et échecs de toute la plateforme dans un salon Discord, avec mention d’un rôle si c’est grave.",
+  "author": "Nexus",
+  "api": 1,
+  "permissions": ["http.send"],
+  "events": [
+    "server.crashed", "server.install_failed", "server.installed", "server.started", "server.stopped",
+    "monitor.cpu", "monitor.memory", "monitor.disk", "backup.failed", "schedule.failed",
+    "node.offline", "node.online", "service.down", "service.up", "update.available"
+  ],
+  "settings": [
+    { "key": "webhookUrl", "label": "Adresse du webhook Discord", "description": "Paramètres du salon, Intégrations, Webhooks.", "type": "secret", "default": "" },
+    { "key": "roleId", "label": "Rôle à mentionner", "description": "Identifiant du rôle, mentionné seulement quand c’est critique. Facultatif.", "type": "text", "default": "" },
+    { "key": "activity", "label": "Publier aussi les démarrages et les arrêts", "description": "Bavard sur une grosse plateforme.", "type": "boolean", "default": false }
+  ],
+  "widgets": []
+}

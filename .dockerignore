@@ -1,0 +1,4 @@
+# Les images ne contiennent que la version compilée, dépliée par install/release.sh, et les réglages de nginx.
+*
+!build
+!docker/*.conf

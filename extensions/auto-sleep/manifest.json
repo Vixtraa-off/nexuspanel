@@ -1,0 +1,17 @@
+{
+  "id": "auto-sleep",
+  "name": "Veille automatique",
+  "version": "1.0.0",
+  "description": "Arrête les serveurs que personne n’utilise, pour rendre leur RAM au node. Un serveur est inactif quand son CPU et son réseau restent au plancher.",
+  "author": "Nexus",
+  "api": 1,
+  "permissions": ["servers.read", "servers.power"],
+  "events": [],
+  "settings": [
+    { "key": "tag", "label": "Mot-clé dans la description", "description": "Seuls les serveurs dont la description contient ce mot sont mis en veille. Vide : tous les serveurs.", "type": "text", "default": "#veille" },
+    { "key": "idleMinutes", "label": "Inactivité avant l’arrêt (minutes)", "description": "15 au moins.", "type": "number", "default": 60 },
+    { "key": "cpuPercent", "label": "CPU en dessous duquel il est inactif (%)", "type": "number", "default": 10 },
+    { "key": "trafficKb", "label": "Réseau reçu en dessous duquel il est inactif (Ko par minute)", "description": "Un joueur connecté dépasse vite 20 Ko par minute.", "type": "number", "default": 20 }
+  ],
+  "widgets": [{ "id": "asleep", "title": "Veille automatique", "placement": "admin" }]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "memory-guard",
+  "name": "Garde-mémoire",
+  "version": "1.0.0",
+  "description": "Redémarre proprement un serveur dont la RAM reste saturée, avant qu’il ne plante, en prévenant les joueurs.",
+  "author": "Nexus",
+  "api": 1,
+  "permissions": ["servers.read", "servers.power", "servers.command"],
+  "events": [],
+  "settings": [
+    { "key": "tag", "label": "Mot-clé dans la description", "description": "Seuls les serveurs dont la description contient ce mot sont surveillés. Vide : tous les serveurs limités en RAM.", "type": "text", "default": "#garde" },
+    { "key": "percent", "label": "RAM considérée comme saturée (%)", "type": "number", "default": 95 },
+    { "key": "minutes", "label": "Durée avant d’agir (minutes)", "type": "number", "default": 10 },
+    { "key": "warning", "label": "Commande d’avertissement", "description": "Envoyée une minute avant le redémarrage. Vide : aucune.", "type": "text", "default": "say Redémarrage dans une minute pour libérer la mémoire" }
+  ],
+  "widgets": [{ "id": "restarts", "title": "Garde-mémoire", "placement": "admin" }]
+}

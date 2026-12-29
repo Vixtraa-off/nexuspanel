@@ -1,0 +1,16 @@
+{
+  "id": "crash-journal",
+  "name": "Journal des plantages",
+  "version": "1.0.0",
+  "description": "Compte les plantages de chaque serveur, les affiche sur le tableau de bord et peut les signaler à une adresse externe.",
+  "author": "Nexus",
+  "api": 1,
+  "permissions": ["servers.read", "http.send"],
+  "events": ["server.crashed"],
+  "settings": [
+    { "key": "days", "label": "Période affichée (jours)", "type": "number", "default": 7 },
+    { "key": "reportUrl", "label": "Adresse de signalement", "description": "Facultative. Reçoit un message JSON à chaque plantage.", "type": "text", "default": "" },
+    { "key": "reportToken", "label": "Jeton de signalement", "description": "Envoyé dans l’en-tête Authorization.", "type": "secret", "default": "" }
+  ],
+  "widgets": [{ "id": "crashes", "title": "Plantages", "placement": "dashboard" }]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "podium",
+  "name": "Podium",
+  "version": "1.0.0",
+  "description": "Affiche les serveurs qui consomment le plus de CPU et de RAM, et la RAM promise à des serveurs éteints.",
+  "author": "Nexus",
+  "api": 1,
+  "permissions": ["servers.read"],
+  "events": [],
+  "settings": [{ "key": "places", "label": "Serveurs affichés", "type": "number", "default": 3 }],
+  "widgets": [
+    { "id": "cpu", "title": "Podium CPU", "placement": "admin" },
+    { "id": "memory", "title": "Podium RAM", "placement": "admin" }
+  ]
+}

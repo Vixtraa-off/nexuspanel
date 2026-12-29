@@ -1,0 +1,52 @@
+# HTTPS automatique : Traefik obtient et renouvelle le certificat du domaine. Activé par « install/panel.sh --domain ».
+services:
+  proxy:
+    image: traefik:v3
+    restart: unless-stopped
+    command:
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --entrypoints.http.address=:80
+      - --entrypoints.http.http.redirections.entrypoint.to=https
+      - --entrypoints.https.address=:443
+      - --entrypoints.https.transport.respondingtimeouts.readtimeout=1h
+      - --certificatesresolvers.acme.acme.email=${ACME_EMAIL:-}
+      - --certificatesresolvers.acme.acme.storage=/acme/acme.json
+      - --certificatesresolvers.acme.acme.httpchallenge.entrypoint=http
+    ports: ["80:80", "443:443"]
+    volumes:
+      - acme:/acme
+      # Un fichier par domaine de client, écrit par « install/domain.sh ».
+      - ./docker/sites:/etc/traefik/dynamic/sites:ro
+    configs:
+      - source: traefik
+        target: /etc/traefik/dynamic/panel.yml
+    depends_on: [web]
+
+  web:
+    environment:
+      NEXUS_TRUSTED_PROXY: 172.16.0.0/12
+
+configs:
+  traefik:
+    content: |
+      http:
+        routers:
+          panel:
+            rule: Host(`${NEXUS_DOMAIN:?domaine manquant}`)
+            entryPoints: [https]
+            service: panel
+            middlewares: [hsts]
+            tls:
+              certResolver: acme
+        services:
+          panel:
+            loadBalancer:
+              servers:
+                - url: http://web:8080
+        middlewares:
+          hsts:
+            headers:
+              stsSeconds: 31536000
+
+volumes:
+  acme:

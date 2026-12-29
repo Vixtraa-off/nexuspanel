@@ -1,0 +1,17 @@
+{
+  "id": "game-announcements",
+  "name": "Annonces en jeu",
+  "version": "1.0.0",
+  "description": "Fait défiler vos messages, règles ou publicités dans le chat des serveurs Minecraft en marche.",
+  "author": "Nexus",
+  "api": 1,
+  "permissions": ["servers.read", "servers.command"],
+  "events": [],
+  "settings": [
+    { "key": "messages", "label": "Messages", "description": "Séparés par une barre verticale |. Ils passent à tour de rôle.", "type": "text", "default": "" },
+    { "key": "minutes", "label": "Un message toutes les (minutes)", "type": "number", "default": 15 },
+    { "key": "command", "label": "Commande", "description": "{message} est remplacé par le texte.", "type": "text", "default": "say {message}" },
+    { "key": "tag", "label": "Mot-clé dans la description", "description": "Vide : tous les serveurs Minecraft.", "type": "text", "default": "" }
+  ],
+  "widgets": []
+}
