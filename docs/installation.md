@@ -63,7 +63,7 @@ Une licence est obligatoire. L'installateur demande d'en accepter les conditions
 
 À la première connexion, le panel demande cette licence. *Activer avec la boutique* ouvre la boutique : connectez-vous avec Discord, choisissez votre licence, et la clé s'installe toute seule. Sans licence valable, le panel ne montre que cette page. Les serveurs de jeu déjà lancés, leurs planifications et leurs sauvegardes continuent.
 
-La clé est liée au nom de domaine ou à l'adresse IP du panel : en changer demande une nouvelle clé. Les administrateurs sont prévenus à partir de 30 jours avant la fin. Le panel suit la licence sur la boutique chaque heure : un renouvellement s'installe tout seul, une suspension ferme le panel. Si la boutique ne répond pas, rien ne change. Une clé peut aussi se coller à la main dans *Administration → Licence*, ou en ligne de commande :
+La clé est liée au nom de domaine ou à l'adresse IP du panel : en changer demande une nouvelle clé. Les administrateurs sont prévenus à partir de 30 jours avant la fin. Le panel suit la licence sur la boutique chaque heure : un renouvellement s'installe tout seul, une suspension ferme le panel. Si la boutique ne répond pas, le panel continue pendant 14 jours, prévient les administrateurs à partir de 7 jours avant la fin du délai, puis se ferme. Il rouvre dès qu'elle répond : le serveur doit donc pouvoir joindre la boutique en HTTPS. Une clé peut aussi se coller à la main dans *Administration → Licence*, ou en ligne de commande :
 
 ```bash
 sudo ./install/native.sh licence --key NXS1.…

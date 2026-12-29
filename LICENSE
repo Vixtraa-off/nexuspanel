@@ -21,9 +21,10 @@ Copyright (c) 2026 Vixtraa-off. Tous droits réservés.
    extensions que vous écrivez restent à vous. Les extensions du dossier
    « extensions » peuvent être copiées et modifiées pour en écrire d'autres.
 
-5. Fin de la licence. Sans clé valable, le panel cesse d'être utilisable. Les
-   serveurs de jeu déjà lancés ne sont pas arrêtés et vos données restent sur
-   vos machines.
+5. Fin de la licence. Sans clé valable, le panel cesse d'être utilisable. Il
+   vérifie sa clé auprès de la boutique de l'éditeur, et se ferme s'il n'a pas
+   pu la joindre pendant 14 jours. Les serveurs de jeu déjà lancés ne sont pas
+   arrêtés et vos données restent sur vos machines.
 
 6. Composants tiers. Le logiciel contient des composants soumis à leurs propres
    licences, reproduites dans le fichier TIERS.txt de chaque version. La
