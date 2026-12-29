@@ -7,6 +7,7 @@ export LC_ALL=C.UTF-8 GIT_TERMINAL_PROMPT=0
 
 REPO=${NEXUS_REPO:-https://github.com/Vixtraa-off/nexuspanel.git}
 DIR=${NEXUS_DIR:-/opt/nexus-panel}
+TERMS=https://github.com/Vixtraa-off/nexuspanel/blob/main/LICENSE
 CONFIG_DIR=/etc/nexus
 DATA_DIR=/var/lib/nexus
 PANEL_ENV=/etc/nexus-panel/panel.env
@@ -391,13 +392,17 @@ leave_docker() {
   note 'Les conteneurs, images et volumes Docker actuels sont arrêtés mais conservés.'
   echo
   confirm 'Continuer ?' || cancel
+  ! installed "$panel_state" || require_agreement
   prepare
   run_step 'Passage au moteur Nexus' ./install/native.sh from-docker
   mode=native
 }
 
+### Licence
+
 has_licence() {
   local query="select 1 from settings where key = 'licence'" found=''
+  [[ -f $(panel_config) ]] || return 1
   if [[ $mode == docker ]]; then
     found=$(docker compose --project-directory "$DIR" exec -T postgres psql -U nexus -d nexus -tAc "$query" 2> /dev/null) || true
   else
@@ -406,12 +411,51 @@ has_licence() {
   [[ $found == 1 ]]
 }
 
+# Rien n'est téléchargé ni modifié avant cet accord.
+require_agreement() {
+  ! has_licence || return 0
+  title 'Licence obligatoire'
+  note 'Nexus Panel s’utilise avec une licence, liée à l’adresse du panel.'
+  note 'Sans elle, le panel reste fermé. Les serveurs de jeu déjà lancés continuent de tourner.'
+  note "Conditions : $TERMS"
+  echo
+  confirm 'Acceptez-vous ces conditions et l’obligation d’avoir une licence ?' || cancel
+}
+
+install_key() {
+  if [[ $mode == docker ]]; then docker compose --project-directory "$DIR" exec -T api node dist/cli.js licence --key "$1"
+  else "$DIR/install/native.sh" licence --key "$1"; fi < /dev/null 2>&1
+}
+
+# Attend la licence, activée depuis le panel ou collée ici. Quitter laisse le panel fermé.
+activate_panel() {
+  local key code answer
+  title 'Dernière étape : la licence'
+  note 'Le panel reste fermé tant qu’il n’a pas de licence.'
+  printf '  Connectez-vous sur %s%s%s, puis « Activer avec la boutique ».\n' "$BOLD" "$(panel_url)" "$RESET"
+  note 'Cette fenêtre se termine toute seule une fois la licence installée. Ctrl+C pour quitter.'
+  trap 'printf "\n\n"; warn "Le panel est installé mais fermé : il s’ouvrira avec une licence."; echo; exit 0' INT
+  echo
+  printf '  %s?%s En attente. Vous avez déjà une clé ? Collez-la ici : ' "$ACCENT" "$RESET"
+  while ! has_licence; do
+    key='' code=0
+    read -r -t 5 key <&3 || code=$?
+    ((code <= 128)) || continue
+    ((code == 0)) || return 0
+    if [[ -z ${key//[[:space:]]/} ]]; then
+      warn 'Aucune licence pour le moment.'
+    elif answer=$(install_key "$key"); then
+      continue
+    else
+      warn "$(tail -n 1 <<< "$answer" | sed -E 's/^([A-Za-z]*Error|Erreur)( : |: )//')"
+    fi
+    printf '  %s?%s Clé de licence : ' "$ACCENT" "$RESET"
+  done
+  printf '\r\e[K  %s✔%s Licence installée, le panel est ouvert.\n\n' "$GREEN" "$RESET"
+}
+
 update_all() {
-  if installed "$panel_state" && ! has_licence; then
-    warn 'Cette version demande une clé de licence : sans elle, le panel ne s’ouvrira plus.'
-    note "Elle se demande au vendeur avec l’adresse $(panel_url). Les serveurs de jeu continuent de tourner."
-    confirm 'Mettre à jour maintenant ?' || cancel
-  fi
+  ! installed "$panel_state" || require_agreement
   prepare
   ! installed "$panel_state" || install_panel
   if installed "$node_state"; then
@@ -514,7 +558,6 @@ summary() {
       printf '  Mot de passe  %s%s%s  %saffiché une seule fois%s\n' "$BOLD" "$admin_password" "$RESET" "$YELLOW" "$RESET"
     fi
     echo
-    has_licence || note 'À la première connexion, le panel demande votre clé de licence.'
     note "Gardez une copie de $(panel_config) ailleurs que sur ce serveur."
   fi
   [[ ! -f ${PANEL_ENV%/*}/databases ]] || note "Bases de données : $(panel_url)/sql"
@@ -568,10 +611,11 @@ main() {
   action=$selected
 
   case $action in
-    0) ask_panel; echo; prepare; install_panel; install_local_node ;;
-    1) ask_panel; echo; prepare; install_panel ;;
+    0) require_agreement; ask_panel; echo; prepare; install_panel; install_local_node ;;
+    1) require_agreement; ask_panel; echo; prepare; install_panel ;;
     2)
       if installed "$panel_state"; then
+        require_agreement
         prepare
         install_panel
         install_local_node
@@ -594,6 +638,7 @@ main() {
   read_state
   if ((action < 5)); then
     summary
+    ! installed "$panel_state" || has_licence || activate_panel
   else
     title '✔ Désinstallé'
     $purge || note 'Données gardées : relancez cette commande pour réinstaller et reprendre.'

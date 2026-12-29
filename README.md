@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/Vixtraa-off/nexuspanel/main/install
 
 MariaDB est installé et relié avec le panel et le node. Un menu aux flèches propose d'installer le panel, un node ou les deux, de tout mettre à jour ou de désinstaller. Docker n'est utilisé que sur un système trop ancien pour le moteur Nexus. Le panel prévient ensuite les administrateurs quand une nouvelle version sort.
 
-**Licence.** Nexus Panel demande une clé, liée à l'adresse du panel. Elle se saisit à la première connexion.
+**Licence obligatoire.** Sans licence, liée à son adresse, le panel reste fermé. L'installateur demande d'en accepter les conditions avant d'installer ou de mettre à jour, puis attend la licence : elle s'active depuis le panel, avec la boutique, ou se colle dans le terminal.
 
 Pour HTTPS, le domaine doit déjà pointer vers le serveur, ports 80 et 443 ouverts. Installation manuelle, nodes distants, proxy existant, sauvegardes : [docs/installation.md](docs/installation.md).
 

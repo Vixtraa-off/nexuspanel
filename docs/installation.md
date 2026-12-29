@@ -59,7 +59,9 @@ NEXUS_TRUSTED_PROXY=192.168.1.5
 
 ## Licence
 
-À la première connexion, le panel demande une licence. *Activer avec la boutique* ouvre la boutique : connectez-vous avec Discord, choisissez votre licence, et la clé s'installe toute seule. Sans licence valable, le panel ne montre que cette page. Les serveurs de jeu déjà lancés, leurs planifications et leurs sauvegardes continuent.
+Une licence est obligatoire. L'installateur demande d'en accepter les conditions avant d'installer ou de mettre à jour : un refus ne modifie rien. Il attend ensuite la licence, à activer depuis le panel ou à coller dans le terminal. Le quitter avant laisse le panel installé, mais fermé.
+
+À la première connexion, le panel demande cette licence. *Activer avec la boutique* ouvre la boutique : connectez-vous avec Discord, choisissez votre licence, et la clé s'installe toute seule. Sans licence valable, le panel ne montre que cette page. Les serveurs de jeu déjà lancés, leurs planifications et leurs sauvegardes continuent.
 
 La clé est liée au nom de domaine ou à l'adresse IP du panel : en changer demande une nouvelle clé. Les administrateurs sont prévenus à partir de 30 jours avant la fin. Le panel suit la licence sur la boutique chaque heure : un renouvellement s'installe tout seul, une suspension ferme le panel. Si la boutique ne répond pas, rien ne change. Une clé peut aussi se coller à la main dans *Administration → Licence*, ou en ligne de commande :
 
