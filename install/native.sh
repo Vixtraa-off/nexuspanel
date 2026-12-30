@@ -27,10 +27,15 @@ Usage : sudo ./install/native.sh <commande> [options]
     --no-database         avec --local : ne pas installer MariaDB pour les bases des serveurs
                           Le jeton est lu dans NEXUS_AGENT_TOKEN, ou celui en place est gardé
 
+  change-address          change l'adresse du panel et reconfigure tout. L'ancienne renvoie vers la nouvelle
+    --domain <nom>        avec HTTPS automatique (ports 80 et 443, DNS déjà en place)
+    --url <adresse>       sans --domain : retour à une adresse IP, ou domaine servi par votre propre proxy
+    --acme-email --bind   comme pour l'installation
+
   licence --key <clé>     installe une clé de licence, sans passer par le panel
   admin                   crée un administrateur de plus (--admin-email, --admin-name)
   add-domain --domain <nom>      sert en HTTPS un site relié à son propre domaine
-  drop-domain --domain <nom>     arrête de servir ce domaine
+  drop-domain --domain <nom>     arrête de servir ce domaine, ou une ancienne adresse du panel
   allow-private --address <ip>   laisse les serveurs de jeu joindre cette adresse privée, ou un réseau comme 10.0.0.0/24
   block-private --address <ip>   la leur ferme à nouveau
   from-docker             reprend une installation Docker de cette machine : base, réglages et serveurs
@@ -38,10 +43,13 @@ Usage : sudo ./install/native.sh <commande> [options]
   remove-node [--purge]   retire l'agent et les serveurs. --purge efface aussi leurs fichiers
 TXT
 }
-fail() { echo "Erreur : $*" >&2; exit 1; }
+failure=''
+fail() { failure=$*; echo "Erreur : $*" >&2; exit 1; }
 say() { echo "→ $*"; }
 # shellcheck source=install/release.sh
 source ./install/release.sh
+# shellcheck source=install/reach.sh
+source ./install/reach.sh
 
 base=/opt/nexus
 panel_config=/etc/nexus-panel
@@ -52,6 +60,10 @@ engine_store=/var/lib/nexus-engine
 units=/etc/systemd/system
 api_port=3010
 redis_port=6390
+address_requests=$panel_data/requests
+address_status=$panel_data/address.status
+acme_site=/etc/nginx/sites-available/nexus-panel-acme
+old_url='' step=check kept='' announced=false
 
 domain='' acme_email='' url='' bind='' admin_email='' admin_name=admin
 is_local=false port='' sftp_port='' cert='' key='' name=local public_host='' memory='' disk='' ports=25565-25600 purge=false with_database=true address=''
@@ -244,6 +256,7 @@ ExecStart=$base/node/bin/node $2
 Restart=always
 RestartSec=3
 LimitNOFILE=65536
+${3:-}
 $(sandbox)
 
 [Install]
@@ -268,9 +281,46 @@ $(sandbox)
 [Install]
 WantedBy=multi-user.target
 TXT
-  panel_unit API dist/main.js > "$units/nexus-api.service"
+  local requests=''
+  # Le service lancé en root exécute ce dossier : il n'existe que si root est seul à pouvoir y écrire.
+  if only_root_writes "$source_dir"; then
+    install -d -m 0700 -o nexus-panel -g nexus-panel "$address_requests"
+    requests="Environment=NEXUS_ADDRESS_DIR=$panel_data
+ReadWritePaths=$address_requests"
+    write_address_units
+  fi
+  panel_unit API dist/main.js "$requests" > "$units/nexus-api.service"
   panel_unit 'service de tâches' dist/worker.js > "$units/nexus-worker.service"
   systemctl daemon-reload
+}
+
+# Anciennes adresses du panel : elles renvoient vers la nouvelle. La redirection reste temporaire, pour qu'un navigateur
+# ne la retienne pas si le panel revient à son adresse d'avant.
+redirect_servers() {
+  local old live
+  if [[ -n $1 && $bind != 127.* && $bind != *:443 ]]; then
+    printf '\nserver {\n  listen %s;\n  server_tokens off;\n  return 307 %s$request_uri;\n}\n' "$bind" "$url"
+  fi
+  while read -r old; do
+    live=/etc/letsencrypt/live/$old
+    [[ -n $old && -f $live/fullchain.pem ]] || continue
+    cat <<TXT
+
+server {
+  listen 80;
+  listen [::]:80;
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  server_name $old;
+  server_tokens off;
+  ssl_certificate $live/fullchain.pem;
+  ssl_certificate_key $live/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  location /.well-known/acme-challenge/ { root $panel_data/acme; }
+  location / { return 307 $url\$request_uri; }
+}
+TXT
+  done < <(old_domains)
 }
 
 write_nginx() {
@@ -292,6 +342,7 @@ write_nginx() {
     -e '/Résolution à chaque requête/d' -e '/^  resolver /d' -e '/^  set \$api /d' \
     -e "s#proxy_pass \$api;#proxy_pass http://127.0.0.1:$api_port;#" \
     docker/nginx.conf > "$site.new"
+  redirect_servers "$certificate" >> "$site.new"
   if [[ -n $domain ]]; then
     cat >> "$site.new" <<TXT
 
@@ -321,12 +372,12 @@ free_default_site() {
 }
 
 request_certificate() {
-  [[ ! -f /etc/letsencrypt/live/$domain/fullchain.pem ]] || return 0
+  ! openssl x509 -checkend 86400 -noout -in "/etc/letsencrypt/live/$domain/fullchain.pem" > /dev/null 2>&1 || return 0
   apt_install certbot
   local contact=(--register-unsafely-without-email)
   [[ -z $acme_email ]] || contact=(--email "$acme_email")
   say "Certificat de $domain"
-  certbot certonly --quiet --non-interactive --agree-tos "${contact[@]}" --webroot --webroot-path "$panel_data/acme" \
+  certbot certonly --quiet --non-interactive --agree-tos --keep-until-expiring "${contact[@]}" --webroot --webroot-path "$panel_data/acme" \
     --domain "$domain" --deploy-hook 'systemctl reload nginx' || fail "Let's Encrypt a refusé le certificat : le domaine pointe-t-il bien ici, port 80 ouvert ?"
 }
 
@@ -355,7 +406,7 @@ install_panel() {
     if [[ -n $domain ]]; then url=https://$domain; else url=${url:-http://$bind}; fi
     [[ $url =~ ^https?://[^[:space:]/]+$ ]] || fail "adresse invalide : $url"
   else
-    [[ -z $domain$url ]] || fail "déjà installé : modifiez $panel_config/panel.env, puis relancez sans --domain ni --url"
+    [[ -z $domain$url ]] || fail 'déjà installé : pour changer son adresse, lancez ./install/address.sh'
     domain=$(setting NEXUS_DOMAIN "$panel_config/panel.env")
     bind=$(setting NEXUS_BIND "$panel_config/panel.env")
     url=$(setting APP_URL "$panel_config/panel.env")
@@ -389,6 +440,7 @@ install_panel() {
   activate_release
   write_panel_units
   systemctl enable --quiet nexus-redis nexus-api nexus-worker
+  [[ ! -f $units/nexus-address.path ]] || systemctl enable --quiet --now nexus-address.path
   systemctl start nexus-redis
   systemctl restart nexus-api nexus-worker
   wait_for "l'API" nexus-api curl -fsS "http://127.0.0.1:$api_port/healthz"
@@ -747,7 +799,9 @@ drop_server_databases() {
 }
 
 remove_panel() {
-  remove_units nexus-api nexus-worker nexus-redis
+  systemctl disable --quiet --now nexus-address.path 2> /dev/null || true
+  rm -f "$units/nexus-address.path"
+  remove_units nexus-address nexus-api nexus-worker nexus-redis
   rm -f /etc/nginx/sites-enabled/nexus-panel /etc/nginx/sites-available/nexus-panel /etc/nginx/nexus-headers.conf
   rm -f /etc/nginx/sites-enabled/nexus-site-* /etc/nginx/sites-available/nexus-site-*
   ! systemctl is-active --quiet nginx || systemctl reload nginx || true
@@ -775,6 +829,163 @@ create_admin() {
   [[ -n $admin_email ]] || fail 'précisez --admin-email'
   release=$(readlink -f "$base/current")
   panel_cli create-admin --email "$admin_email" --username "$admin_name"
+}
+
+### Adresse du panel
+
+old_domains() { setting NEXUS_OLD_DOMAINS "$panel_config/panel.env" | tr ',' '\n' | sed '/^$/d'; }
+
+only_root_writes() {
+  local path=$1 file
+  for file in "$path/install" "$path/docker" "$path/install/"* "$path/docker/"*.conf; do
+    [[ $(stat -Lc '%u %A' "$file") =~ ^0\ .....-..-.$ ]] || return 1
+  done
+  while [[ $(stat -Lc '%u %A' "$path") =~ ^0\ .....-..-.$ ]]; do
+    [[ $path != / ]] || return 0
+    path=$(dirname "$path")
+  done
+  return 1
+}
+
+# Le panel n'a aucun droit sur le système. Il dépose une demande, et ce service n'en lit qu'un domaine et un e-mail.
+write_address_units() {
+  cat > "$units/nexus-address.path" <<TXT
+[Unit]
+Description=Nexus Panel, demandes de changement d'adresse
+
+[Path]
+PathExists=$address_requests/address
+
+[Install]
+WantedBy=multi-user.target
+TXT
+  cat > "$units/nexus-address.service" <<TXT
+[Unit]
+Description=Nexus Panel, changement d'adresse
+After=network-online.target nexus-api.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash $source_dir/install/native.sh apply-address
+TimeoutStartSec=15min
+TXT
+}
+
+# Lu par le panel pour montrer l'avancement.
+report_address() {
+  step=${2:-$step} announced=true
+  printf 'state=%s\nstep=%s\nurl=%s\nat=%s\nerror=%s\n' "$1" "$step" "$url" "$(date +%s)" "$(tr -d '\000-\037' <<< "${3:-}")" > "$address_status.new"
+  chmod 0644 "$address_status.new"
+  mv "$address_status.new" "$address_status"
+}
+
+restore_address() {
+  trap - EXIT INT TERM
+  set +e
+  rm -f "$acme_site" "${acme_site/available/enabled}"
+  if [[ -f $kept/panel.env ]]; then
+    say "Retour à l'adresse précédente"
+    cp -p "$kept/panel.env" "$panel_config/panel.env"
+    cp -p "$kept/site" /etc/nginx/sites-available/nexus-panel
+    cp -p "$kept/headers" /etc/nginx/nexus-headers.conf
+    systemctl restart nexus-api nexus-worker
+  fi
+  systemctl reload-or-restart nginx
+  rm -rf "$kept"
+  # Une faute de frappe en ligne de commande ne concerne pas la page du panel.
+  ! $announced && [[ $command != apply-address ]] || report_address failed '' "${failure:-changement interrompu, voir : journalctl -u nexus-address}"
+  exit 1
+}
+
+# Le panel répond-il à sa nouvelle adresse, certificat compris ?
+panel_answers() {
+  local local_bind=$bind arguments=()
+  [[ $local_bind != 0.0.0.0:* ]] || local_bind=127.0.0.1:${bind#*:}
+  if [[ -n $domain ]]; then
+    arguments=(--resolve "$domain:443:127.0.0.1" --cacert "/etc/letsencrypt/live/$domain/fullchain.pem" "https://$domain/api/v1/branding")
+  else arguments=("http://$local_bind/api/v1/branding"); fi
+  curl -fsS --noproxy '*' --max-time 5 "${arguments[@]}"
+}
+
+change_address() {
+  local config=$panel_config/panel.env old_domain old_bind token olds busy
+  [[ -f $config && -f $units/nexus-api.service ]] || fail 'aucun panel installé sans Docker sur cette machine'
+  exec 9> /run/nexus-address.lock
+  flock --nonblock 9 || fail 'un changement est déjà en cours'
+  old_url=$(setting APP_URL "$config") old_domain=$(setting NEXUS_DOMAIN "$config") old_bind=$(setting NEXUS_BIND "$config")
+  domain=${domain,,} url=${url,,} bind=${bind:-${old_bind:-127.0.0.1:8080}}
+  url=${url%/}
+  kept=$(mktemp -d)
+  trap 'url=$old_url; restore_address' EXIT
+  trap 'exit 130' INT TERM
+
+  [[ -z $domain || -z $url ]] || fail '--domain et --url ne vont pas ensemble'
+  check_bind "$bind"
+  if [[ -n $domain ]]; then check_domain_name "$domain"; url=https://$domain; else check_panel_url "$url"; fi
+  trap restore_address EXIT
+  [[ $url != "$old_url" || $domain != "$old_domain" || $bind != "$old_bind" ]] || fail "$url est déjà l'adresse du panel"
+  [[ -z $acme_email ]] || check_email "$acme_email"
+  report_address running check
+
+  if [[ -n $domain ]]; then
+    say "Vérification de $domain"
+    [[ ! -f /etc/nginx/sites-available/nexus-site-$domain ]] || fail "$domain sert déjà un site : retirez-le d'abord avec ./install/domain.sh $domain --remove"
+    busy=$(ss -Hltnp '( sport = :80 or sport = :443 )' | grep -v '"nginx"' || true)
+    [[ -z $busy ]] || fail 'le port 80 ou 443 est utilisé par un autre programme que nginx'
+    check_domain_resolves "$domain"
+    free_default_site
+    # Le temps d'obtenir le certificat, l'adresse actuelle continue de servir le panel.
+    printf 'server {\n  listen 80;\n  listen [::]:80;\n  server_name %s;\n  server_tokens off;\n  location /.well-known/acme-challenge/ { root %s; }\n  location / { return 404; }\n}\n' "$domain" "$panel_data/acme" > "$acme_site"
+    ln -sfn "$acme_site" "${acme_site/available/enabled}"
+    nginx -t -q || fail 'configuration nginx refusée'
+    systemctl reload-or-restart nginx
+    if ! grep -qx "$domain" <(old_domains); then
+      token=$(secret 16)
+      install -d -m 0755 "$panel_data/acme/.well-known" "$panel_data/acme/.well-known/acme-challenge"
+      install -m 0644 /dev/null "$panel_data/acme/.well-known/acme-challenge/$token"
+      echo "$token" > "$panel_data/acme/.well-known/acme-challenge/$token"
+      sleep 1
+      check_domain_answers "$domain" ".well-known/acme-challenge/$token" "$token"
+      rm -f "$panel_data/acme/.well-known/acme-challenge/$token"
+    fi
+    report_address running certificate
+    request_certificate
+  fi
+
+  say "Passage à $url"
+  report_address running switch
+  cp -p /etc/nginx/sites-available/nexus-panel "$kept/site"
+  cp -p /etc/nginx/nexus-headers.conf "$kept/headers"
+  cp -p "$config" "$kept/panel.env"
+  olds=$(printf '%s\n%s\n' "$(old_domains)" "$old_domain" | awk -v current="$domain" '$0 != "" && $0 != current && !seen[$0]++' | paste -sd, -)
+  set_setting APP_URL "$url" "$config"
+  set_setting NEXUS_DOMAIN "$domain" "$config"
+  set_setting NEXUS_BIND "$bind" "$config"
+  set_setting NEXUS_OLD_DOMAINS "$olds" "$config"
+  # nginx d'abord : les pages ouvertes à l'ancienne adresse sont renvoyées, sans voir le panel changer sous elles.
+  rm -f "$acme_site" "${acme_site/available/enabled}"
+  write_nginx
+  systemctl restart nexus-api nexus-worker
+  wait_for "l'API" nexus-api curl -fsS "http://127.0.0.1:$api_port/healthz"
+  report_address running verify
+  wait_for "$url" nginx panel_answers
+
+  trap - EXIT INT TERM
+  rm -rf "$kept"
+  report_address 'done'
+  echo
+  echo "Nouvelle adresse du panel : $url"
+  [[ -z $old_domain ]] || echo "Gardez le DNS de $old_domain vers cette machine : il renvoie vers la nouvelle adresse."
+  echo "Tout le monde se reconnecte. La licence est liée à l'adresse : activez-la pour la nouvelle depuis le panel."
+}
+
+apply_address() {
+  local request=$address_requests/address lines=()
+  if [[ -f $request && ! -L $request ]]; then mapfile -t lines < <(timeout 5 head -c 600 "$request" | tr -d '\000'); fi
+  rm -f "$request"
+  domain=${lines[0]:-} acme_email=${lines[1]:-} url='' bind=''
+  [[ -n $domain ]] || fail 'demande vide'
+  change_address
 }
 
 ### Réseau privé
@@ -845,6 +1056,7 @@ write_site_nginx() {
 add_domain() {
   local site
   check_site_domain
+  ! grep -qx "$domain" <(old_domains) || fail "$domain est une ancienne adresse du panel : retirez-la d'abord avec drop-domain"
   write_site_nginx
   request_certificate
   write_site_nginx
@@ -853,11 +1065,17 @@ add_domain() {
 
 drop_domain() {
   local site
+  local dropped=$domain
   check_site_domain
   rm -f "$site" "/etc/nginx/sites-enabled/nexus-site-$domain"
+  if grep -qx "$dropped" <(old_domains); then
+    set_setting NEXUS_OLD_DOMAINS "$(old_domains | { grep -vx "$dropped" || true; } | paste -sd, -)" "$panel_config/panel.env"
+    domain=$(setting NEXUS_DOMAIN "$panel_config/panel.env") bind=$(setting NEXUS_BIND "$panel_config/panel.env") url=$(setting APP_URL "$panel_config/panel.env")
+    write_nginx
+  fi
   systemctl reload-or-restart nginx
-  [[ ! -d /etc/letsencrypt/live/$domain ]] || certbot delete --quiet --non-interactive --cert-name "$domain"
-  echo "$domain n'est plus servi."
+  [[ ! -d /etc/letsencrypt/live/$dropped ]] || certbot delete --quiet --non-interactive --cert-name "$dropped"
+  echo "$dropped n'est plus servi."
 }
 
 release=''
@@ -867,6 +1085,8 @@ case $command in
   admin) create_admin ;;
   add-domain) add_domain ;;
   drop-domain) drop_domain ;;
+  change-address) change_address ;;
+  apply-address) apply_address ;;
   node) install_node ;;
   allow-private) change_private allow ;;
   block-private) change_private block ;;

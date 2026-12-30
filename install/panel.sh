@@ -57,7 +57,7 @@ if [[ ! -f .env ]]; then
 elif ! grep -q '^POSTGRES_PASSWORD=' .env; then
   fail 'le .env présent est celui du développement : installez la production dans une autre copie du projet'
 elif [[ -n $domain$url ]]; then
-  fail "déjà installé : modifiez l'adresse dans .env, puis relancez sans --domain ni --url"
+  fail 'déjà installé : pour changer son adresse, lancez ./install/address.sh'
 fi
 
 # La version installée est inscrite dans .env : le panel s'en sert pour signaler les mises à jour.

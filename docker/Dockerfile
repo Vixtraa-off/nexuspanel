@@ -9,8 +9,9 @@ EXPOSE 3000
 CMD ["node", "dist/main.js"]
 
 FROM nginxinc/nginx-unprivileged:stable-alpine AS web
-ENV NEXUS_TRUSTED_PROXY=127.0.0.1
+ENV NEXUS_TRUSTED_PROXY=127.0.0.1 NEXUS_PANEL_URL=http://127.0.0.1:8080
 COPY docker/nginx.conf /etc/nginx/templates/default.conf.template
+COPY docker/redirect.conf /etc/nginx/templates/redirect.conf.template
 COPY docker/headers.conf /etc/nginx/headers.conf
 COPY build/web /usr/share/nginx/html
 EXPOSE 8080

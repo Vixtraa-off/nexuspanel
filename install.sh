@@ -285,17 +285,20 @@ ask_admin() {
   panel_arguments+=(--admin-name "$REPLY")
 }
 
-ask_panel() {
-  check_memory
-  [[ -f $(panel_config) ]] && return
-  title 'Adresse du panel'
+# Remplit panel_arguments avec l'adresse choisie. Un panel Docker déjà sur un domaine occupe lui-même les ports.
+ask_address() {
+  local taken
+  title "$1"
   menu_reset
   menu_add '' 'Avec un domaine' 'HTTPS automatique, conseillé'
   menu_add '' 'Avec l’adresse IP' 'sans chiffrement, pour un essai'
   menu_run 0
   if ((selected == 0)); then
     # Sans Docker, le panel passe par le nginx du système : celui-ci peut déjà occuper ces ports.
-    [[ -z $(ss -Hltnp '( sport = :80 or sport = :443 )' | { [[ $mode == docker ]] && cat || grep -v '"nginx"'; }) ]] || fail 'Le port 80 ou 443 est déjà utilisé par un autre programme (apache ?)'
+    taken=$(ss -Hltnp '( sport = :80 or sport = :443 )')
+    if [[ $mode != docker ]]; then taken=$(grep -v '"nginx"' <<< "$taken" || true)
+    elif [[ -f $(panel_config) ]] && grep -q '^NEXUS_DOMAIN=.' "$(panel_config)"; then taken=''; fi
+    [[ -z $taken ]] || fail 'Le port 80 ou 443 est déjà utilisé par un autre programme (apache ?)'
     while true; do
       ask 'Domaine, par exemple panel.exemple.fr'
       if [[ ! $REPLY =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]; then warn 'Domaine invalide'
@@ -311,6 +314,12 @@ ask_panel() {
     while ask 'Adresse IPv4 du serveur' "$(hostname -I | awk '{print $1}')"; [[ ! $REPLY =~ ^[0-9]+(\.[0-9]+){3}$ ]]; do warn 'Adresse IPv4 invalide'; done
     panel_arguments+=(--url "http://$REPLY:8080" --bind 0.0.0.0:8080)
   fi
+}
+
+ask_panel() {
+  check_memory
+  [[ -f $(panel_config) ]] && return
+  ask_address 'Adresse du panel'
   ask_admin
 }
 
@@ -463,6 +472,30 @@ update_all() {
   fi
 }
 
+### Adresse
+
+change_address() {
+  local old
+  [[ -x $DIR/install/address.sh ]] || fail 'Mettez d’abord le panel à jour, avec « Tout mettre à jour »'
+  old=$(panel_url)
+  ask_address 'Nouvelle adresse du panel'
+  echo
+  note 'Le panel est coupé quelques secondes. Les serveurs de jeu continuent de tourner.'
+  note "En cas de problème, $old reste en place."
+  note 'Ensuite, tout le monde se reconnecte et la licence est à activer pour la nouvelle adresse.'
+  echo
+  confirm 'Changer l’adresse maintenant ?' || cancel
+  run_step 'Changement d’adresse' "$DIR/install/address.sh" "${panel_arguments[@]}"
+  title '✔ Terminé'
+  printf '  Panel   %s%s%s\n\n' "$BOLD" "$(panel_url)" "$RESET"
+  note 'Licence : le panel la demande à la première connexion à cette adresse.'
+  if [[ $(panel_url) == https:* ]]; then
+    note 'Clés d’accès : chacun ajoute la sienne à nouveau, elles sont liées à l’adresse.'
+    note "Google ou Discord : ajoutez chez eux $(panel_url)/api/v1/auth/oauth/google/callback (ou discord)."
+  fi
+  echo
+}
+
 ### Désinstallation
 
 # Répond « true » dans « purge » si les données doivent aussi disparaître.
@@ -604,6 +637,7 @@ main() {
   menu_add '' 'Node' "$(installed "$panel_state" && echo 'relié au panel de cette machine' || echo 'relié à un panel distant')"
   menu_add 'METTRE À JOUR' 'Tout mettre à jour' 'panel et node, sans couper les serveurs de jeu' "$any"
   menu_add '' 'Quitter Docker' 'passer au moteur Nexus, serveurs arrêtés quelques minutes' "$($any && [[ $mode == docker ]] && native_ready && echo true || echo false)"
+  menu_add '' 'Changer l’adresse du panel' 'passer sur un nom de domaine, ou en changer' "$(installed "$panel_state" && echo true || echo false)"
   menu_add 'DÉSINSTALLER' 'Désinstaller le node' 'agent et serveurs de jeu' "$node_known"
   menu_add '' 'Désinstaller le panel' 'interface et base' "$panel_known"
   menu_add '' 'Désinstaller les deux' 'tout Nexus Panel' "$both"
@@ -627,12 +661,13 @@ main() {
       fi ;;
     3) update_all ;;
     4) leave_docker ;;
-    5) ask_purge 'le node' "${node_losses[@]}"; uninstall_node ;;
-    6)
+    5) change_address; return ;;
+    6) ask_purge 'le node' "${node_losses[@]}"; uninstall_node ;;
+    7)
       ! installed "$node_state" || warn 'Le node restera en place, mais plus rien ne pourra le piloter sans panel.'
       ask_purge 'le panel' "${panel_losses[@]}"
       uninstall_panel ;;
-    7) ask_purge 'le panel et le node' "${panel_losses[@]}" "${node_losses[@]}"; uninstall_node; uninstall_panel ;;
+    8) ask_purge 'le panel et le node' "${panel_losses[@]}" "${node_losses[@]}"; uninstall_node; uninstall_panel ;;
   esac
 
   read_state

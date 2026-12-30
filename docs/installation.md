@@ -8,7 +8,7 @@ Sur Ubuntu ou Debian :
 curl -fsSL https://raw.githubusercontent.com/Vixtraa-off/nexuspanel/main/install.sh | sudo bash
 ```
 
-Un menu se pilote avec les flèches et Entrée : installer le panel, un node ou les deux, tout mettre à jour, quitter Docker, ou désinstaller. Le script place l'installateur dans `/opt/nexus-panel`, puis lance les commandes décrites plus bas. Si une étape échoue, son journal est dans `/var/log/nexus-install.log` ; relancez la commande avec le même choix pour reprendre.
+Un menu se pilote avec les flèches et Entrée : installer le panel, un node ou les deux, tout mettre à jour, quitter Docker, changer l'adresse du panel, ou désinstaller. Le script place l'installateur dans `/opt/nexus-panel`, puis lance les commandes décrites plus bas. Si une étape échoue, son journal est dans `/var/log/nexus-install.log` ; relancez la commande avec le même choix pour reprendre.
 
 ## Avec ou sans Docker
 
@@ -57,13 +57,44 @@ NEXUS_TRUSTED_PROXY=192.168.1.5
 
 `APP_URL` doit correspondre exactement à l'adresse du navigateur : toute autre origine est refusée.
 
+## Changer d'adresse
+
+Un panel installé sur une adresse IP peut passer sur un nom de domaine, et un domaine peut en remplacer un autre. Créez d'abord l'enregistrement DNS (type A, vers l'IP de la machine) et ouvrez les ports 80 et 443. Ensuite, au choix :
+
+- dans le panel : *Administration → Adresse du panel* (installation sans Docker) ;
+- dans le menu de l'installation rapide : *Changer l'adresse du panel* ;
+- à la main, depuis le dossier du projet :
+
+```bash
+sudo ./install/address.sh --domain panel.exemple.fr
+```
+
+Le certificat est obtenu pendant que l'ancienne adresse sert encore. Le panel redémarre ensuite, quelques secondes, avec sa nouvelle configuration. Si une étape échoue, l'adresse précédente est rétablie. Les serveurs de jeu ne s'arrêtent pas.
+
+Après le changement :
+
+- **L'ancienne adresse** renvoie vers la nouvelle. Gardez l'ancien domaine pointé vers la machine tant que des liens l'utilisent, puis retirez-le avec `sudo ./install/native.sh drop-domain --domain ancien.exemple.fr`. Avec Docker, seul le dernier ancien domaine est gardé.
+- **La licence** est à activer pour la nouvelle adresse : le panel le demande à la première connexion, et reste fermé jusque-là.
+- **Tout le monde se reconnecte.** Les clés d'accès, liées à l'adresse, sont à ajouter à nouveau. Un compte qui n'a que cela doit choisir un mot de passe avant.
+- **Google et Discord** : ajoutez chez eux la nouvelle adresse de retour, affichée dans *Administration → Adresse du panel*.
+- **Les programmes qui utilisent une clé d'API** doivent recevoir la nouvelle adresse.
+- **Les nodes et l'adresse des serveurs de jeu** ne changent pas.
+
+Pour revenir à une adresse IP, ou passer derrière votre propre proxy :
+
+```bash
+sudo ./install/address.sh --url http://203.0.113.10:8080 --bind 0.0.0.0:8080
+```
+
+Le panel n'a aucun droit sur le système : il dépose sa demande, et le service `nexus-address`, lancé en root, n'en lit qu'un domaine et un e-mail. Son journal : `journalctl -u nexus-address`. Ce service n'est installé que si root est seul à pouvoir modifier le dossier du projet.
+
 ## Licence
 
 Une licence est obligatoire. L'installateur demande d'en accepter les conditions avant d'installer ou de mettre à jour : un refus ne modifie rien. Il attend ensuite la licence, à activer depuis le panel ou à coller dans le terminal. Le quitter avant laisse le panel installé, mais fermé.
 
 À la première connexion, le panel demande cette licence. *Activer avec la boutique* ouvre la boutique : connectez-vous avec Discord, choisissez votre licence, et la clé s'installe toute seule. Sans licence valable, le panel ne montre que cette page. Les serveurs de jeu déjà lancés, leurs planifications et leurs sauvegardes continuent.
 
-La clé est liée au nom de domaine ou à l'adresse IP du panel : en changer demande une nouvelle clé. Les administrateurs sont prévenus à partir de 30 jours avant la fin. Le panel suit la licence sur la boutique chaque heure : un renouvellement s'installe tout seul, une suspension ferme le panel. Si la boutique ne répond pas, le panel continue pendant 14 jours, prévient les administrateurs à partir de 7 jours avant la fin du délai, puis se ferme. Il rouvre dès qu'elle répond : le serveur doit donc pouvoir joindre la boutique en HTTPS. Une clé peut aussi se coller à la main dans *Administration → Licence*, ou en ligne de commande :
+La clé est liée au nom de domaine ou à l'adresse IP du panel : en changer demande une nouvelle clé, voir [Changer d'adresse](#changer-dadresse). Les administrateurs sont prévenus à partir de 30 jours avant la fin. Le panel suit la licence sur la boutique chaque heure : un renouvellement s'installe tout seul, une suspension ferme le panel. Si la boutique ne répond pas, le panel continue pendant 14 jours, prévient les administrateurs à partir de 7 jours avant la fin du délai, puis se ferme. Il rouvre dès qu'elle répond : le serveur doit donc pouvoir joindre la boutique en HTTPS. Une clé peut aussi se coller à la main dans *Administration → Licence*, ou en ligne de commande :
 
 ```bash
 sudo ./install/native.sh licence --key NXS1.…
